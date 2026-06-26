@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Scratch &amp; Win</title>
+<script src="https://unpkg.com/@rive-app/canvas@2.38.3/rive.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #f4f4f5;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+
+  .card {
+    position: relative;
+    width: 100%;
+    max-width: 384px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 24px;
+    background: #fff;
+    border-radius: 16px;
+    padding: 24px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  }
+
+  .card h2 {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 600;
+    color: #18181b;
+  }
+
+  .reveal-box {
+    position: relative;
+    width: 100%;
+    height: 192px;
+    overflow: hidden;
+    border-radius: 12px;
+  }
+
+  .prize {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(to bottom right, #fcd34d, #f472b6);
+  }
+
+  .prize span {
+    font-size: 24px;
+    font-weight: 700;
+    color: #fff;
+  }
+
+  #scratchCanvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+    cursor: crosshair;
+  }
+
+  .status {
+    margin: 0;
+    font-size: 14px;
+    color: #71717a;
+  }
+
+  #confettiOverlay {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    pointer-events: none;
+    display: none;
+  }
+
+  #confettiOverlay canvas {
+    width: 100%;
+    height: 100%;
+  }
+
+  #debugLog {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    max-height: 40vh;
+    overflow-y: auto;
+    background: rgba(0, 0, 0, 0.85);
+    color: #4ade80;
+    font: 12px/1.5 ui-monospace, monospace;
+    padding: 8px 12px;
+    z-index: 10000;
+    white-space: pre-wrap;
+  }
+</style>
+</head>
+<body>
+
+  <div class="card">
+    <h2>Scratch &amp; Win</h2>
+
+    <div class="reveal-box">
+      <div class="prize"><span>🎉 You Won!</span></div>
+      <canvas id="scratchCanvas"></canvas>
+    </div>
+
+    <p class="status" id="statusText">Scratch the card to reveal your prize</p>
+  </div>
+
+  <div id="confettiOverlay">
+    <canvas id="confettiCanvas"></canvas>
+  </div>
+
+  <div id="debugLog"></div>
+
+<script>
+  const debugLog = document.getElementById("debugLog");
+  function log(msg) {
+    console.log("[confetti]", msg);
+    const line = document.createElement("div");
+    line.textContent = "[confetti] " + msg;
+    debugLog.appendChild(line);
+    debugLog.scrollTop = debugLog.scrollHeight;
+  }
+  window.addEventListener("error", (e) => log("window error: " + e.message));
+
+  const CONFETTI_RIV_BASE64 = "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";
+
+  function base64ToUint8Array(base64) {
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+  }
+</script>
+
+<script>
+  const SCRATCH_RADIUS = 22;
+  const REVEAL_THRESHOLD = 0.55;
+  const PLAYBACK_MS = 2200;
+
+  const scratchCanvas = document.getElementById("scratchCanvas");
+  const statusText = document.getElementById("statusText");
+  const confettiOverlay = document.getElementById("confettiOverlay");
+  const confettiCanvas = document.getElementById("confettiCanvas");
+
+  let isRevealed = false;
+  let isScratching = false;
+
+  function setupScratchCanvas() {
+    const ctx = scratchCanvas.getContext("2d");
+    const dpr = window.devicePixelRatio || 1;
+    const rect = scratchCanvas.getBoundingClientRect();
+
+    scratchCanvas.width = rect.width * dpr;
+    scratchCanvas.height = rect.height * dpr;
+    ctx.scale(dpr, dpr);
+
+    const gradient = ctx.createLinearGradient(0, 0, rect.width, rect.height);
+    gradient.addColorStop(0, "#c7c9d1");
+    gradient.addColorStop(1, "#9b9eac");
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, rect.width, rect.height);
+
+    ctx.fillStyle = "rgba(255,255,255,0.85)";
+    ctx.font = "600 16px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("Scratch here", rect.width / 2, rect.height / 2);
+  }
+
+  function getScratchedRatio() {
+    const ctx = scratchCanvas.getContext("2d");
+    const { width, height } = scratchCanvas;
+    const pixels = ctx.getImageData(0, 0, width, height).data;
+    const sampleStep = 8;
+    let transparent = 0;
+    let total = 0;
+    for (let i = 3; i < pixels.length; i += 4 * sampleStep) {
+      total += 1;
+      if (pixels[i] === 0) transparent += 1;
+    }
+    return total === 0 ? 0 : transparent / total;
+  }
+
+  function scratchAt(clientX, clientY) {
+    if (isRevealed) return;
+    const ctx = scratchCanvas.getContext("2d");
+    const rect = scratchCanvas.getBoundingClientRect();
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.beginPath();
+    ctx.arc(x, y, SCRATCH_RADIUS, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (getScratchedRatio() >= REVEAL_THRESHOLD) {
+      reveal();
+    }
+  }
+
+  function reveal() {
+    if (isRevealed) return;
+    isRevealed = true;
+    scratchCanvas.style.display = "none";
+    statusText.textContent = "Congratulations!";
+    playConfetti();
+  }
+
+  function playConfetti() {
+    log("playConfetti() called");
+    confettiOverlay.style.display = "block";
+    log("rive global available: " + (typeof rive !== "undefined"));
+
+    let r;
+    try {
+      r = new rive.Rive({
+        buffer: base64ToUint8Array(CONFETTI_RIV_BASE64).buffer,
+        canvas: confettiCanvas,
+        stateMachines: "Confetti Controller",
+        autoplay: true,
+        autoBind: true,
+        layout: new rive.Layout({ fit: rive.Fit.Cover, alignment: rive.Alignment.Center }),
+        onLoad: () => {
+          log("onLoad fired");
+          r.resizeDrawingSurfaceToCanvas();
+          const vmi = r.viewModelInstance;
+          log("viewModelInstance: " + (vmi ? "found" : "NULL"));
+          if (vmi) {
+            const blast = vmi.trigger("blast");
+            log("blast trigger property: " + (blast ? "found" : "NULL"));
+            if (blast) {
+              blast.trigger();
+              log("blast.trigger() called");
+            }
+          }
+        },
+        onLoadError: (err) => log("onLoadError: " + JSON.stringify(err)),
+        onStateChange: (e) => log("state change: " + JSON.stringify(e.data)),
+      });
+      log("rive.Rive instance created");
+    } catch (err) {
+      log("EXCEPTION creating Rive instance: " + err.message);
+    }
+
+    setTimeout(() => {
+      confettiOverlay.style.display = "none";
+      if (r) r.cleanup();
+    }, PLAYBACK_MS);
+  }
+
+  scratchCanvas.addEventListener("pointerdown", (e) => {
+    isScratching = true;
+    scratchAt(e.clientX, e.clientY);
+  });
+  scratchCanvas.addEventListener("pointermove", (e) => {
+    if (isScratching) scratchAt(e.clientX, e.clientY);
+  });
+  scratchCanvas.addEventListener("pointerup", () => { isScratching = false; });
+  scratchCanvas.addEventListener("pointerleave", () => { isScratching = false; });
+
+  window.addEventListener("resize", setupScratchCanvas);
+  setupScratchCanvas();
+</script>
+</body>
+</html>
